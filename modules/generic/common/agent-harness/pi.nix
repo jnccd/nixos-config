@@ -23,10 +23,13 @@ else
       users = map (user: user.name) globalArgs.baseUsers;
 
       extensions = [
+        # Discovery
         "npm:pi-local-server"
         "npm:@maheidem/model-discovery"
 
         "npm:@yandy0725/pi-sandbox"
+
+        "npm:pi-hide-providers"
       ];
     };
   }
