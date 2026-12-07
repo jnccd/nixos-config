@@ -51,7 +51,11 @@ in
       tiledmenu-prime
 
       inputs.kwin-effects-better-blur-dx.packages.${stdenv.hostPlatform.system}.default # Wayland
-      inputs.kwin-effects-better-blur-dx.packages.${stdenv.hostPlatform.system}.x11
+      # The .x11 variant is not packaged any more: it builds against
+      # kdePackages.kwin-x11, which nixpkgs removed because the X11 session is EOL
+      # upstream - evaluating it fails with "kdePackages.kwin-x11 was removed as
+      # it is EOL upstream". This host runs the Wayland session, so the default
+      # (Wayland) variant above is the one that matters.
 
       # For KDE Spell Checker
       hunspell

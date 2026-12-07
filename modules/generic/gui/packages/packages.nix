@@ -31,7 +31,7 @@
             qdiskinfo
 
             # Productivity
-            libreoffice-qt6-fresh
+            libreoffice-qt
             thunderbird
             anki-bin
 
