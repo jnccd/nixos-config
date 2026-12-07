@@ -10,7 +10,9 @@
     environment.systemPackages =
       with pkgs;
       (
-        if config.dobikoConf.nonEssentialGuiPkgs.enabled then
+        if
+          (config.dobikoConf.nonEssentialGuiPkgs.enabled || config.dobikoConf.semiEssentialGuiPkgs.enabled)
+        then
           [
             (vivaldi.overrideAttrs (oldAttrs: {
               vivaldi-ffmpeg-codecs = vivaldi-ffmpeg-codecs;

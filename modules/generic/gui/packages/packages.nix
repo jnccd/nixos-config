@@ -15,28 +15,20 @@
         firefox
       ]
       ++ (
-        if config.dobikoConf.nonEssentialGuiPkgs.enabled then
+        if
+          (config.dobikoConf.nonEssentialGuiPkgs.enabled || config.dobikoConf.semiEssentialGuiPkgs.enabled)
+        then
           [
             # Multimedia
             vlc
-            inkscape-with-extensions
-            kdePackages.kdenlive
-            blender
             yt-dlp
-            obs-studio
-            krita
-            libresprite
-            jellyfin-desktop
-            songrec
-
-            # Monitoring
-            mission-center
-            qdiskinfo
 
             # Tools
             kdePackages.filelight
             kdePackages.kcalc
-            input-remapper
+
+            # Monitoring
+            qdiskinfo
 
             # Productivity
             libreoffice-qt6-fresh
@@ -46,6 +38,22 @@
             # Fonts
             plemoljp-nf # Neovim fonts
             orbitron
+          ]
+        else
+          [ ]
+      )
+      ++ (
+        if config.dobikoConf.nonEssentialGuiPkgs.enabled then
+          [
+            # Multimedia
+            inkscape-with-extensions
+            kdePackages.kdenlive
+            blender
+            obs-studio
+            krita
+            libresprite
+            jellyfin-desktop
+            songrec
           ]
         else
           [ ]

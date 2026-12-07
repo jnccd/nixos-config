@@ -69,6 +69,8 @@
     serverUrl = "http://minis:8096/web/";
   };
   dobikoConf.openHomeRebuild = true;
+  dobikoConf.nonEssentialGuiPkgs.enabled = false;
+  dobikoConf.semiEssentialGuiPkgs.enabled = true;
 
   # --- Bootloader ---
 

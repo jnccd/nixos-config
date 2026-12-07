@@ -11,7 +11,12 @@ let
 in
 {
   environment.systemPackages = (
-    if config.dobikoConf.nonEssentialGuiPkgs.enabled then [ tuxManagerPkg ] else [ ]
+    if
+      (config.dobikoConf.nonEssentialGuiPkgs.enabled || config.dobikoConf.semiEssentialGuiPkgs.enabled)
+    then
+      [ tuxManagerPkg ]
+    else
+      [ ]
   );
 
   security.wrappers.tux-manager = {
