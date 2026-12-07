@@ -30,11 +30,11 @@
         "systems": "systems_2"
       },
       "locked": {
-        "lastModified": 1796557856,
-        "narHash": "sha256-gUwRFPehyoG5Pn4VG7y0ek386EQ0GGZ3R2QVDkA414c=",
+        "lastModified": 1793269629,
+        "narHash": "sha256-j8PKj1A98U75QtFe2nR5cdPI/Fx/E5FaXZ3dBV29d+M=",
         "owner": "Moraxyc",
         "repo": "deepseek-harness.nix",
-        "rev": "321d7562d89983546c54284629753287f2b7a8ad",
+        "rev": "236f9705c99783e14f9de17c02d07eb8f817d201",
         "type": "github"
       },
       "original": {

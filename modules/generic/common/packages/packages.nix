@@ -37,6 +37,7 @@
             ripgrep
             nixfmt
             nil # LSP for nix lang
+            pi-coding-agent
 
             # Network stuff
             dig
