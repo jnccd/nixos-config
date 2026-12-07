@@ -104,6 +104,24 @@
         envScript = ''
           export PASSWORD="$(cat "${config.sops.secrets."media_remote/pass".path}")"
           export PORT=${toString PORT}
+          export LD_LIBRARY_PATH="${
+            pkgs.lib.makeLibraryPath [
+              pkgs.fontconfig
+              pkgs.freetype
+              pkgs.libGL
+              pkgs.harfbuzz
+              pkgs.libx11
+              pkgs.libice
+              pkgs.libsm
+              pkgs.libxcb
+              pkgs.libxrandr
+              pkgs.libxi
+              pkgs.libxcursor
+              pkgs.libxext
+              pkgs.libxrender
+              pkgs.libxkbcommon
+            ]
+          }''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         '';
 
         # Keep the app's stdout visible: the Avalonia wrapper echoes the server's
