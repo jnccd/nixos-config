@@ -119,6 +119,27 @@
         "type": "github"
       }
     },
+    "home-manager_2": {
+      "inputs": {
+        "nixpkgs": [
+          "pi-flake",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1793757180,
+        "narHash": "sha256-gyV7AtCwLnOImcrfSETP4J3Ie96bz19DY47B7m7Y3HM=",
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "rev": "b787c48e2ec57a9d098f5c2721882a3bc1e16f97",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "type": "github"
+      }
+    },
     "instant-eyedropper-r": {
       "inputs": {
         "nixpkgs": [
@@ -249,6 +270,27 @@
         "type": "github"
       }
     },
+    "pi-flake": {
+      "inputs": {
+        "home-manager": "home-manager_2",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796397902,
+        "narHash": "sha256-PsPF8JXqT+X9+f6ngm5oCEPKD9x1ZPYXvqqLKQNj2E8=",
+        "owner": "ChauDucToan",
+        "repo": "pi-flake",
+        "rev": "545725af16f515bba27a4b4eb46bea64746af752",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ChauDucToan",
+        "repo": "pi-flake",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "crossgrub-theme": "crossgrub-theme",
@@ -259,6 +301,7 @@
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-unstable": "nixpkgs-unstable",
+        "pi-flake": "pi-flake",
         "sops-nix": "sops-nix",
         "tux-manager": "tux-manager"
       }

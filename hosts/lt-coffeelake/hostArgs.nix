@@ -8,4 +8,5 @@ globalArgs.defaultHostArgs
     enabled = false;
     webAutostartInSandbox = true;
   };
+  piHarness.enabled = true;
 }
