@@ -7,7 +7,13 @@
   ...
 }:
 {
-  sops.defaultSopsFile = "${inputs.self}/secrets/main.yaml";
-  sops.age.keyFile = globalArgs.sopsKeyFile;
-  sops.age.generateKey = true;
+  sops = {
+    defaultSopsFile = "${inputs.self}/secrets/main.yaml";
+    useSystemdActivation = true;
+
+    age = {
+      keyFile = globalArgs.sopsKeyFile;
+      generateKey = true;
+    };
+  };
 }
