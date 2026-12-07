@@ -10,8 +10,8 @@ let
     pname = "tiledmenu-prime";
     version = "1.0.0";
     src = pkgs.fetchzip {
-      url = "https://github.com/jnccd/nix-utils/releases/download/v0.0.-1/tiledmenu-prime-v1.0.zip";
-      sha256 = "sha256-dfXmpRA5AkIfFB1YGdyNU9UyF4yhol3AJINAOEJ5gnA=";
+      url = "https://github.com/jnccd/nix-utils/releases/download/v0.0.-1/tiledmenu-prime-v1.3.0.zip";
+      sha256 = "sha256-ZA38Y/eBoGqIU9OBv43r020ol3wt0FzbjP0770wanRI=";
     };
 
     dontBuild = true;
@@ -20,7 +20,8 @@ let
     installPhase = ''
       runHook preInstall
       mkdir -p $out/share/plasma/plasmoids/com.github.nirwin81.tiledmenuprime/
-      unzip ./tiledmenu-prime-v1.0.2.plasmoid -d $out/share/plasma/plasmoids/com.github.nirwin81.tiledmenuprime/
+      ls
+      unzip ./package_v1.3.0.plasmoid -d $out/share/plasma/plasmoids/com.github.nirwin81.tiledmenuprime/
       runHook postInstall
     '';
 
