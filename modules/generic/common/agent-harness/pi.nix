@@ -35,6 +35,8 @@ else
         "npm:@yandy0725/pi-sandbox"
 
         "npm:pi-hide-providers"
+
+        "npm:pi-token-rate"
       ];
     };
   }
