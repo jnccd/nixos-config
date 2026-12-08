@@ -17,6 +17,11 @@ else
   {
     imports = [ inputs.pi-flake.nixosModules.default ];
 
+    # Pi needs this to copy its terminal out to clipboard for some reason
+    environment.systemPackages = [
+      pkgs.wl-clipboard
+    ];
+
     services.pi-coding-agent = {
       enable = true;
 
