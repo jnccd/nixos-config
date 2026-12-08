@@ -3,6 +3,7 @@
   config,
   lib,
   pkgs,
+  system,
   globalArgs,
   ...
 }:
@@ -14,7 +15,7 @@
   };
 
   config = lib.mkIf config.dobikoConf.eyedropper.enabled {
-    environment.systemPackages = with pkgs; [
+    environment.systemPackages = [
       inputs.instant-eyedropper-r.packages."${system}".default
 
     ];
