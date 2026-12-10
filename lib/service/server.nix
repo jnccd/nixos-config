@@ -55,61 +55,46 @@ rec {
         done
       '';
     };
-  # Build/deploy split for tag based git services.
+  # Simple build/deploy split for tag based git services.
   #
-  # The updater runs build_service.sh in an isolated release checkout. When the
-  # build succeeds, <state>/current is swapped atomically and the service loop
-  # is signalled. The service loop then overlays the new artifact into
-  # <state>/prod and starts start_service.sh from prod. The running service is
-  # only stopped for the artifact copy + restart, not for git or the build.
+  # The updater owns a normal checkout of the repo. On a new tag it resets to
+  # that commit, runs build_service.sh, and writes <service>/deploy-ready.
+  # It then interrupts the service screen session. The service loop removes the
+  # marker, copies the configured artifacts from the updater checkout into its
+  # own service directory (preserving artifactPath), and runs
+  # start_service_artifacts.sh.
   #
   # Project contract:
-  #   - start_service.sh: required. Runs the service; it must not pull/build.
-  #   - build_service.sh: optional. Restores/compiles the project in the
-  #     release checkout. If it is missing, the release checkout is the
-  #     artifact and old projects keep working.
+  #   - build_service.sh: required. Runs in the updater checkout and produces
+  #     artifactPath. It is normal build code, not deployment code.
+  #   - start_service_artifacts.sh: required. Runs from the service directory
+  #     and starts the deployed artifacts. Local development can keep using
+  #     start_service.sh; this function never calls that script.
+  #   - artifactPath: directory inside the checkout to copy. It is copied to
+  #     the same relative path under the service directory. "." copies the
+  #     whole checkout.
   #   - defineBuildEnvVarsScript: optional environment for the build phase.
-  #     Empty by default; defineEnvVarsScript is only exported to the running
-  #     service so build code does not automatically receive service secrets.
-  #   - artifactPath: directory inside the release checkout whose *contents*
-  #     are copied to prod. Defaults to ".", i.e. deploy the whole checkout.
-  #   - keepReleases: number of release checkouts kept for rollback/debugging.
-  #     0 keeps every release. The version currently being built/deployed is
-  #     always kept.
-  #   - retryDelay: seconds to wait before restarting the same failed release.
-  #     A newly available release is deployed immediately without this delay.
+  #     Empty by default; defineEnvVarsScript is only exported to the service.
+  #   - retryDelay: delay before restarting the same artifacts after failure.
+  #     A newly built artifact is deployed immediately.
   #
   # Layout, under the service user's home directory:
   #
   #   ~/screen-runs/<service>/
-  #   ├── current -> releases/<full-commit>
-  #   ├── prod/
-  #   │   ├── ...contents of artifactPath...
-  #   │   ├── ...runtime files/config that are not in the artifact...
-  #   │   ├── REVISION_TAG
-  #   │   ├── REVISION_COMMIT
-  #   │   └── ARTIFACT_PATH
-  #   └── releases/
-  #       └── <full-commit>/     # git worktree, shares the cache object store
-  #           ├── .git           # file pointing at the updater cache
-  #           ├── .build-complete
-  #           ├── REVISION_TAG
-  #           ├── REVISION_COMMIT
-  #           ├── ARTIFACT_PATH
-  #           └── ...source + build output...
+  #   ├── <artifactPath>/...          # copied build output, same relative path
+  #   ├── start_service_artifacts.sh  # copied from the build checkout
+  #   ├── deploy-ready               # transient: successful build waiting
+  #   ├── DEPLOYED_TAG
+  #   ├── DEPLOYED_COMMIT
+  #   └── DEPLOYED_ARTIFACT_PATH
   #
   #   ~/screen-runs/<service>-updater/<repoName>/
-  #   └── .git/                  # clone --no-checkout, shared object store
+  #   └── ...git checkout + build output...
   #
-  # `current` is a symlink; `prod` and `releases/<commit>` are ordinary
-  # directories. `prod` is updated in place by copying the new artifact over
-  # it, so files created at runtime (JSON configs, caches, local state) are
-  # preserved across updates. With artifactPath = "." the whole release is
-  # overlaid; otherwise only the artifact directory contents plus
-  # start_service.sh are overlaid.
-  #
-  # Both scripts run inside `nix develop .#service`.
-  mkOnTagUpdatingGitBasedBuildAndDeployService = # Experimental and AI generated, probably a good idea to move in this direction though, compared to mkOnTagUpdatingGitBasedService this trades simplicity and lower disk usage for less downtime and possibly more reliability since failed builds dont take the service down.
+  # Files that only exist in the service directory (JSON configs, caches,
+  # local state) are untouched because artifacts are copied over the existing
+  # tree, never by replacing the directory.
+  mkOnTagUpdatingGitBasedBuildAndDeployServices = # Experimental and AI generated, probably a good idea to move in this direction though, compared to mkOnTagUpdatingGitBasedService this trades simplicity and lower disk usage for less downtime and possibly more reliability since failed builds dont take the service down.
     {
       serviceName,
       repoName,
@@ -117,38 +102,25 @@ rec {
       serviceUser,
       defineEnvVarsScript,
       devShell ? "service",
-      buildScript ? null,
+      buildScript ? "bash build_service.sh",
       defineBuildEnvVarsScript ? "",
-      startScript ? "bash start_service.sh",
+      startScript ? "bash start_service_artifacts.sh",
       pollInterval ? 120,
       retryDelay ? 30,
       artifactPath ? ".",
-      keepReleases ? 1,
     }:
     let
-      stateDir = "$HOME/screen-runs/${serviceName}";
-      releasesDir = "${stateDir}/releases";
-      currentLink = "${stateDir}/current";
-      prodDir = "${stateDir}/prod";
-      cacheDir = "$HOME/screen-runs/${serviceName}-updater/${repoName}";
-
-      buildCommand =
-        if buildScript != null then
-          buildScript
-        else
-          ''
-            if [ -f build_service.sh ]; then
-              echo "$(date): Building $(pwd)"
-              bash build_service.sh
-            else
-              echo "$(date): No build_service.sh found; deploying the checkout as-is."
-            fi
-          '';
+      serviceDir = "$HOME/screen-runs/${serviceName}";
+      buildDir = "$HOME/screen-runs/${serviceName}-updater/${repoName}";
+      readyFile = "${serviceDir}/deploy-ready";
+      deployedTagFile = "${serviceDir}/DEPLOYED_TAG";
+      deployedCommitFile = "${serviceDir}/DEPLOYED_COMMIT";
+      deployedArtifactPathFile = "${serviceDir}/DEPLOYED_ARTIFACT_PATH";
 
       buildScriptFile = pkgs.writeScript "build-service-script" ''
         set -e
         ${defineBuildEnvVarsScript}
-        ${buildCommand}
+        ${buildScript}
       '';
 
       startScriptFile = pkgs.writeScript "start-service-script" ''
@@ -163,94 +135,87 @@ rec {
       script = pkgs.writeScript "deploy-script" ''
         umask 027
 
-        stateDir="${stateDir}"
-        currentLink="${currentLink}"
-        prodDir="${prodDir}"
+        serviceDir="${serviceDir}"
+        buildDir="${buildDir}"
+        readyFile="${readyFile}"
+        deployedTagFile="${deployedTagFile}"
+        deployedCommitFile="${deployedCommitFile}"
+        deployedArtifactPathFile="${deployedArtifactPathFile}"
         artifactPath="${artifactPath}"
 
         # A deploy request is a Ctrl-C from the updater. It must stop the
         # running child, not this loop.
         trap 'echo "$(date): Restart requested."' INT
 
-        deploy_release() (
+        deploy_ready() (
           set -e
-
-          # The updater can resend Ctrl-C while this overlay is in progress.
-          # Do not abort the copy halfway through because of that.
+          # The updater may resend Ctrl-C while this copy is running. Do not
+          # abort an in-place overlay halfway through because of that.
           trap "" INT
 
-          release="$1"
-          releaseTag="$2"
-          releaseCommit="$3"
-          releaseArtifactPath="$4"
-          artifactSource="$release/$releaseArtifactPath"
+          readyTag="$1"
+          readyCommit="$2"
+          artifactSource="$buildDir/$artifactPath"
 
-          if [ ! -d "$artifactSource" ]; then
-            echo "$(date): Artifact path '$releaseArtifactPath' is missing in $release."
+          if [ -z "$readyCommit" ] || [ ! -d "$artifactSource" ]; then
+            echo "$(date): Build marker or artifact path '$artifactPath' is missing."
             return 1
           fi
 
-          echo "$(date): Overlaying '$releaseArtifactPath' from $releaseTag into prod..."
-          mkdir -p "$prodDir"
+          echo "$(date): Copying '$artifactPath' from $readyTag into $serviceDir..."
+          mkdir -p "$serviceDir"
 
-          # Copy over the existing prod tree instead of replacing it. Files that
-          # only exist at runtime (configs, caches, local state) are preserved.
-          if [ "$releaseArtifactPath" = "." ]; then
-            cp -a "$release/." "$prodDir/"
+          if [ "$artifactPath" = "." ]; then
+            cp -a "$buildDir/." "$serviceDir/"
+            rm -rf "$serviceDir/.git"
           else
-            cp -a "$artifactSource/." "$prodDir/"
-            if [ -f "$release/start_service.sh" ]; then
-              cp -a "$release/start_service.sh" "$prodDir/start_service.sh"
-            fi
+            mkdir -p "$serviceDir/$artifactPath"
+            cp -a "$artifactSource/." "$serviceDir/$artifactPath/"
           fi
 
-          printf '%s\n' "$releaseTag" > "$prodDir/REVISION_TAG"
-          printf '%s\n' "$releaseCommit" > "$prodDir/REVISION_COMMIT"
-          printf '%s\n' "$releaseArtifactPath" > "$prodDir/ARTIFACT_PATH"
+          if [ -f "$buildDir/start_service_artifacts.sh" ]; then
+            cp -a "$buildDir/start_service_artifacts.sh" "$serviceDir/start_service_artifacts.sh"
+          fi
+
+          printf '%s\n' "$readyTag" > "$deployedTagFile"
+          printf '%s\n' "$readyCommit" > "$deployedCommitFile"
+          printf '%s\n' "$artifactPath" > "$deployedArtifactPathFile"
+
+          rm -f "$readyFile"
         )
 
         while true; do
-          if [ ! -e "$currentLink" ]; then
-            echo "$(date): Waiting for the first completed build..."
+          if [ -f "$readyFile" ]; then
+            if ! read -r readyTag readyCommit < "$readyFile"; then
+              echo "$(date): Invalid deploy marker; removing it."
+              rm -f "$readyFile"
+              sleep ${toString retryDelay}
+              continue
+            fi
+
+            if ! deploy_ready "$readyTag" "$readyCommit"; then
+              echo "$(date): Deployment failed; retrying in ${toString retryDelay}s."
+              sleep ${toString retryDelay}
+              continue
+            fi
+          elif [ ! -f "$deployedCommitFile" ]; then
+            echo "$(date): Waiting for the first successful build..."
             sleep 10
             continue
           fi
 
-          release="$(readlink -f "$currentLink")"
-          releaseTag="$(cat "$release/REVISION_TAG" 2>/dev/null || echo unknown)"
-          releaseCommit="$(cat "$release/REVISION_COMMIT" 2>/dev/null || echo unknown)"
-          releaseArtifactPath="$(cat "$release/ARTIFACT_PATH" 2>/dev/null || echo "$artifactPath")"
-          prodCommit="$(cat "$prodDir/REVISION_COMMIT" 2>/dev/null || true)"
-          prodArtifactPath="$(cat "$prodDir/ARTIFACT_PATH" 2>/dev/null || true)"
-
-          if [ -d "$prodDir" ] \
-            && [ "$prodCommit" = "$releaseCommit" ] \
-            && [ "$prodArtifactPath" = "$releaseArtifactPath" ]; then
-            echo "$(date): Prod already contains $releaseTag."
-          elif ! deploy_release "$release" "$releaseTag" "$releaseCommit" "$releaseArtifactPath"; then
-            if [ -d "$prodDir" ]; then
-              echo "$(date): Deploy failed; keeping the existing prod release."
-            else
-              echo "$(date): Deploy failed and no prod release exists yet."
-              sleep ${toString retryDelay}
-              continue
-            fi
-          fi
-
-          echo "$(date): Starting $releaseTag from $prodDir"
-
+          echo "$(date): Starting deployed artifacts..."
           (
-            cd "$prodDir"
-            nix develop "$release#${devShell}" -c bash ${startScriptFile}
+            cd "$serviceDir"
+            nix develop "$buildDir#${devShell}" -c bash ${startScriptFile}
           )
 
           echo "$(date): Service exited."
-          currentCommit="$(cat "$currentLink/REVISION_COMMIT" 2>/dev/null || true)"
-          if [ "$currentCommit" = "$releaseCommit" ]; then
-            echo "$(date): Retrying the same release in ${toString retryDelay}s."
-            sleep ${toString retryDelay}
+          if [ -f "$readyFile" ]; then
+            echo "$(date): New build ready; deploying immediately."
           else
-            echo "$(date): New release available; restarting immediately."
+            echo "$(date): Retrying the same artifacts in ${toString retryDelay}s."
+            sleep ${toString retryDelay}
           fi
         done
       '';
@@ -262,57 +227,29 @@ rec {
       script = pkgs.writeScript "build-deploy-script" ''
         umask 027
 
-        stateDir="${stateDir}"
-        releasesDir="${releasesDir}"
-        currentLink="${currentLink}"
-        prodDir="${prodDir}"
-        cacheDir="${cacheDir}"
+        serviceDir="${serviceDir}"
+        buildDir="${buildDir}"
+        readyFile="${readyFile}"
+        deployedTagFile="${deployedTagFile}"
+        deployedCommitFile="${deployedCommitFile}"
+        deployedArtifactPathFile="${deployedArtifactPathFile}"
 
-        mkdir -p "$stateDir" "$releasesDir" "$(dirname "$cacheDir")"
+        mkdir -p "$serviceDir" "$(dirname "$buildDir")"
 
-        if [ ! -d "$cacheDir/.git" ]; then
+        if [ ! -d "$buildDir/.git" ]; then
           echo "$(date): Cloning ${repoUrl}"
-          rm -rf "$cacheDir"
-          until git clone --no-checkout "${repoUrl}" "$cacheDir"; do
+          rm -rf "$buildDir"
+          until git clone "${repoUrl}" "$buildDir"; do
             echo "$(date): Clone failed; retrying."
-            rm -rf "$cacheDir"
+            rm -rf "$buildDir"
             sleep ${toString pollInterval}
           done
         fi
 
-        cd "$cacheDir"
+        cd "$buildDir"
 
         request_restart() {
           screen -S "${serviceName}" -X stuff $'\003' || true
-        }
-
-        cleanup_releases() {
-          if [ "${toString keepReleases}" -le 0 ]; then
-            return 0
-          fi
-
-          activeRelease="$(readlink -f "$currentLink" 2>/dev/null || true)"
-          activeCommit="$(cat "$currentLink/REVISION_COMMIT" 2>/dev/null || true)"
-          prodCommit="$(cat "$prodDir/REVISION_COMMIT" 2>/dev/null || true)"
-
-          # Only delete old releases once prod is actually running the active
-          # commit. Otherwise the service loop may still be copying from one.
-          if [ -z "$activeRelease" ] || [ "$prodCommit" != "$activeCommit" ]; then
-            return 0
-          fi
-
-          find "$releasesDir" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' \
-            | sort -rn \
-            | tail -n +${toString (keepReleases + 1)} \
-            | cut -d' ' -f2- \
-            | while IFS= read -r oldRelease; do
-                if [ "$oldRelease" = "$activeRelease" ]; then
-                  continue
-                fi
-                echo "$(date): Removing old release $oldRelease"
-                git worktree remove --force "$oldRelease" >/dev/null 2>&1 || rm -rf "$oldRelease"
-                git worktree prune
-              done
         }
 
         while true; do
@@ -322,23 +259,21 @@ rec {
             continue
           fi
 
-          cleanup_releases
+          # A successful build is waiting for the service loop. Do not rebuild
+          # over it; just make sure the loop has been signalled.
+          if [ -f "$readyFile" ]; then
+            echo "$(date): A build is already waiting for deployment; signalling."
+            request_restart
+            sleep ${toString pollInterval}
+            continue
+          fi
 
           git remote set-head origin --auto >/dev/null 2>&1 || true
           defaultRef="refs/remotes/origin/HEAD"
           remoteTag="$(git describe --tags --abbrev=0 "$defaultRef" 2>/dev/null || true)"
-          deployedTag="$(cat "$currentLink/REVISION_TAG" 2>/dev/null || true)"
-          deployedCommit="$(cat "$currentLink/REVISION_COMMIT" 2>/dev/null || true)"
-          deployedArtifactPath="$(cat "$currentLink/ARTIFACT_PATH" 2>/dev/null || true)"
-          prodCommit="$(cat "$prodDir/REVISION_COMMIT" 2>/dev/null || true)"
-          prodArtifactPath="$(cat "$prodDir/ARTIFACT_PATH" 2>/dev/null || true)"
-
-          if [ -n "$deployedCommit" ] \
-            && { [ "$prodCommit" != "$deployedCommit" ] \
-              || [ "$prodArtifactPath" != "$deployedArtifactPath" ]; }; then
-            echo "$(date): Current release is not in prod yet; signalling the service loop."
-            request_restart
-          fi
+          deployedTag="$(cat "$deployedTagFile" 2>/dev/null || true)"
+          deployedCommit="$(cat "$deployedCommitFile" 2>/dev/null || true)"
+          deployedArtifactPath="$(cat "$deployedArtifactPathFile" 2>/dev/null || true)"
 
           if [ -z "$remoteTag" ]; then
             if [ -n "$deployedCommit" ]; then
@@ -347,7 +282,7 @@ rec {
               continue
             fi
 
-            echo "$(date): No tag yet; deploying the default branch once."
+            echo "$(date): No tag yet; building the default branch once."
             targetTag="untagged"
             targetCommit="$(git rev-parse "$defaultRef")"
           else
@@ -355,63 +290,43 @@ rec {
             targetCommit="$(git rev-parse "$remoteTag^{commit}")"
           fi
 
-          if [ "$targetTag" = "$deployedTag" ] && [ "$targetCommit" = "$deployedCommit" ]; then
+          if [ "$targetTag" = "$deployedTag" ] \
+            && [ "$targetCommit" = "$deployedCommit" ] \
+            && [ "$deployedArtifactPath" = "${artifactPath}" ]; then
             echo "$(date): No new tag (still $deployedTag)."
             sleep ${toString pollInterval}
             continue
           fi
 
           echo "$(date): New tag $targetTag ($targetCommit). Building..."
-          releaseDir="$releasesDir/$targetCommit"
-          releaseArtifactPath="$(cat "$releaseDir/ARTIFACT_PATH" 2>/dev/null || true)"
 
-          if [ ! -f "$releaseDir/.build-complete" ] \
-            || [ "$releaseArtifactPath" != "${artifactPath}" ] \
-            || [ ! -d "$releaseDir/${artifactPath}" ]; then
-            rm -rf "$releaseDir"
-            git worktree remove --force "$releaseDir" >/dev/null 2>&1 || true
-            git worktree prune
-
-            if ! git worktree add --detach --force "$releaseDir" "$targetCommit"; then
-              echo "$(date): Could not create the release checkout."
-              sleep ${toString pollInterval}
-              continue
-            fi
-
-            if ! (
-              set -e
-              cd "$releaseDir"
-              git submodule update --init --recursive --force
-              nix develop ".#${devShell}" -c bash ${buildScriptFile}
-            ); then
-              echo "$(date): Build failed; keeping the current release."
-              rm -rf "$releaseDir"
-              git worktree prune
-              sleep ${toString pollInterval}
-              continue
-            fi
-
-            if [ ! -d "$releaseDir/${artifactPath}" ]; then
-              echo "$(date): Build finished but artifact path '${artifactPath}' is missing."
-              rm -rf "$releaseDir"
-              git worktree prune
-              sleep ${toString pollInterval}
-              continue
-            fi
-
-            touch "$releaseDir/.build-complete"
+          if ! git reset --hard "$targetCommit"; then
+            echo "$(date): Could not check out $targetTag."
+            sleep ${toString pollInterval}
+            continue
           fi
 
-          printf '%s\n' "$targetTag" > "$releaseDir/REVISION_TAG"
-          printf '%s\n' "$targetCommit" > "$releaseDir/REVISION_COMMIT"
-          printf '%s\n' "${artifactPath}" > "$releaseDir/ARTIFACT_PATH"
+          if ! git submodule update --init --recursive --force; then
+            echo "$(date): Could not update submodules."
+            sleep ${toString pollInterval}
+            continue
+          fi
 
-          # Atomic swap: the service sees either the old complete release or
-          # the new complete release, never a partially built checkout.
-          ln -sfn "$releaseDir" "$currentLink.next"
-          mv -Tf "$currentLink.next" "$currentLink"
-          echo "$(date): Activated $targetTag."
+          if ! nix develop ".#${devShell}" -c bash ${buildScriptFile}; then
+            echo "$(date): Build failed; keeping the current service."
+            sleep ${toString pollInterval}
+            continue
+          fi
 
+          if [ ! -d "$buildDir/${artifactPath}" ]; then
+            echo "$(date): Build finished but artifact path '${artifactPath}' is missing."
+            sleep ${toString pollInterval}
+            continue
+          fi
+
+          printf '%s %s\n' "$targetTag" "$targetCommit" > "$readyFile.tmp"
+          mv -f "$readyFile.tmp" "$readyFile"
+          echo "$(date): Build ready; signalling service loop."
           request_restart
 
           sleep ${toString pollInterval}
