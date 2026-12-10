@@ -138,7 +138,7 @@ History Items[$e]=file:$HOME/.config,file:$HOME/git/vivaldi-style
 Splitter State=\x00\x00\x00\xff\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\xaf\x00\x00\x02\xa8\x00\xff\xff\xff\xff\x01\x00\x00\x00\x01\x00
 
 [General]
-ColorSchemeHash=2c3f86428c11011a7c64ee1e7f47c274d498ff10
+ColorSchemeHash=27363f5706202c1c8261fbda7381ddaab8ad48f3
 
 [KDE]
 LookAndFeelPackage=org.kde.breezedark.desktop
