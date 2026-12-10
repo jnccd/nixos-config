@@ -60,19 +60,19 @@ rec {
   # The updater owns a normal checkout of the repo. On a new tag it resets to
   # that commit, runs build_service.sh, and writes <service>/deploy-ready.
   # It then interrupts the service screen session. The service loop removes the
-  # marker, copies the configured artifacts from the updater checkout into its
-  # own service directory (preserving artifactPath), and runs
-  # start_service_artifacts.sh.
+  # marker, copies the configured artifacts from the updater checkout into
+  # <service>/<repoName> (preserving artifactPath), and runs
+  # start_service_artifacts.sh from there.
   #
   # Project contract:
   #   - build_service.sh: required. Runs in the updater checkout and produces
   #     artifactPath. It is normal build code, not deployment code.
-  #   - start_service_artifacts.sh: required. Runs from the service directory
+  #   - start_service_artifacts.sh: required. Runs from <service>/<repoName>
   #     and starts the deployed artifacts. Local development can keep using
   #     start_service.sh; this function never calls that script.
   #   - artifactPath: directory inside the checkout to copy. It is copied to
-  #     the same relative path under the service directory. "." copies the
-  #     whole checkout.
+  #     the same relative path under <service>/<repoName>. "." copies the
+  #     whole checkout into <service>/<repoName>.
   #   - defineBuildEnvVarsScript: optional environment for the build phase.
   #     Empty by default; defineEnvVarsScript is only exported to the service.
   #   - retryDelay: delay before restarting the same artifacts after failure.
@@ -81,12 +81,14 @@ rec {
   # Layout, under the service user's home directory:
   #
   #   ~/screen-runs/<service>/
-  #   ├── <artifactPath>/...          # copied build output, same relative path
-  #   ├── start_service_artifacts.sh  # copied from the build checkout
   #   ├── deploy-ready               # transient: successful build waiting
   #   ├── DEPLOYED_TAG
   #   ├── DEPLOYED_COMMIT
-  #   └── DEPLOYED_ARTIFACT_PATH
+  #   ├── DEPLOYED_ARTIFACT_PATH
+  #   └── <repoName>/
+  #       ├── <artifactPath>/...          # copied build output, same path
+  #       ├── start_service_artifacts.sh  # copied from the build checkout
+  #       └── ...runtime config/state left in place...
   #
   #   ~/screen-runs/<service>-updater/<repoName>/
   #   └── ...git checkout + build output...
@@ -111,6 +113,7 @@ rec {
     }:
     let
       serviceDir = "$HOME/screen-runs/${serviceName}";
+      serviceRepoDir = "${serviceDir}/${repoName}";
       buildDir = "$HOME/screen-runs/${serviceName}-updater/${repoName}";
       readyFile = "${serviceDir}/deploy-ready";
       deployedTagFile = "${serviceDir}/DEPLOYED_TAG";
@@ -136,6 +139,7 @@ rec {
         umask 027
 
         serviceDir="${serviceDir}"
+        serviceRepoDir="${serviceRepoDir}"
         buildDir="${buildDir}"
         readyFile="${readyFile}"
         deployedTagFile="${deployedTagFile}"
@@ -162,19 +166,19 @@ rec {
             return 1
           fi
 
-          echo "$(date): Copying '$artifactPath' from $readyTag into $serviceDir..."
-          mkdir -p "$serviceDir"
+          echo "$(date): Copying '$artifactPath' from $readyTag into $serviceRepoDir..."
+          mkdir -p "$serviceRepoDir"
 
           if [ "$artifactPath" = "." ]; then
-            cp -a "$buildDir/." "$serviceDir/"
-            rm -rf "$serviceDir/.git"
+            cp -a "$buildDir/." "$serviceRepoDir/"
+            rm -rf "$serviceRepoDir/.git"
           else
-            mkdir -p "$serviceDir/$artifactPath"
-            cp -a "$artifactSource/." "$serviceDir/$artifactPath/"
+            mkdir -p "$serviceRepoDir/$artifactPath"
+            cp -a "$artifactSource/." "$serviceRepoDir/$artifactPath/"
           fi
 
           if [ -f "$buildDir/start_service_artifacts.sh" ]; then
-            cp -a "$buildDir/start_service_artifacts.sh" "$serviceDir/start_service_artifacts.sh"
+            cp -a "$buildDir/start_service_artifacts.sh" "$serviceRepoDir/start_service_artifacts.sh"
           fi
 
           printf '%s\n' "$readyTag" > "$deployedTagFile"
@@ -206,7 +210,7 @@ rec {
 
           echo "$(date): Starting deployed artifacts..."
           (
-            cd "$serviceDir"
+            cd "$serviceRepoDir"
             nix develop "$buildDir#${devShell}" -c bash ${startScriptFile}
           )
 
