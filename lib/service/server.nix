@@ -256,6 +256,9 @@ rec {
           screen -S "${serviceName}" -X stuff $'\003' || true
         }
 
+        force_update=0
+        trap 'echo "$(date): Ctrl-C received; forcing a rebuild."; force_update=1' INT
+
         while true; do
           if ! git fetch --tags --force --prune --prune-tags origin; then
             echo "$(date): Could not fetch updates."
@@ -268,8 +271,15 @@ rec {
           if [ -f "$readyFile" ]; then
             echo "$(date): A build is already waiting for deployment; signalling."
             request_restart
+            force_update=0
             sleep ${toString pollInterval}
             continue
+          fi
+
+          forced=0
+          if [ "$force_update" -eq 1 ]; then
+            forced=1
+            force_update=0
           fi
 
           git remote set-head origin --auto >/dev/null 2>&1 || true
@@ -280,13 +290,17 @@ rec {
           deployedArtifactPath="$(cat "$deployedArtifactPathFile" 2>/dev/null || true)"
 
           if [ -z "$remoteTag" ]; then
-            if [ -n "$deployedCommit" ]; then
+            if [ -n "$deployedCommit" ] && [ "$forced" -eq 0 ]; then
               echo "$(date): No tag on the remote default branch."
               sleep ${toString pollInterval}
               continue
             fi
 
-            echo "$(date): No tag yet; building the default branch once."
+            if [ "$forced" -eq 1 ]; then
+              echo "$(date): No tag; forcing a rebuild from the default branch."
+            else
+              echo "$(date): No tag yet; building the default branch once."
+            fi
             targetTag="untagged"
             targetCommit="$(git rev-parse "$defaultRef")"
           else
@@ -294,7 +308,8 @@ rec {
             targetCommit="$(git rev-parse "$remoteTag^{commit}")"
           fi
 
-          if [ "$targetTag" = "$deployedTag" ] \
+          if [ "$forced" -eq 0 ] \
+            && [ "$targetTag" = "$deployedTag" ] \
             && [ "$targetCommit" = "$deployedCommit" ] \
             && [ "$deployedArtifactPath" = "${artifactPath}" ]; then
             echo "$(date): No new tag (still $deployedTag)."
@@ -302,34 +317,31 @@ rec {
             continue
           fi
 
-          echo "$(date): New tag $targetTag ($targetCommit). Building..."
-
-          if ! git reset --hard "$targetCommit"; then
-            echo "$(date): Could not check out $targetTag."
-            sleep ${toString pollInterval}
-            continue
+          if [ "$forced" -eq 1 ]; then
+            echo "$(date): Forced rebuild of $targetTag ($targetCommit)..."
+          else
+            echo "$(date): New tag $targetTag ($targetCommit). Building..."
           fi
 
-          if ! git submodule update --init --recursive --force; then
-            echo "$(date): Could not update submodules."
-            sleep ${toString pollInterval}
-            continue
-          fi
-
-          if ! nix develop ".#${devShell}" -c bash ${buildScriptFile}; then
-            echo "$(date): Build failed; keeping the current service."
-            sleep ${toString pollInterval}
-            continue
-          fi
-
-          if [ ! -d "$buildDir/${artifactPath}" ]; then
-            echo "$(date): Build finished but artifact path '${artifactPath}' is missing."
+          # Do not let a Ctrl-C abort an update that is already in progress.
+          # The parent shell still records the request and will rebuild again
+          # if this attempt fails.
+          if ! (
+            trap "" INT
+            set -e
+            git reset --hard "$targetCommit"
+            git submodule update --init --recursive --force
+            nix develop ".#${devShell}" -c bash ${buildScriptFile}
+            [ -d "$buildDir/${artifactPath}" ]
+          ); then
+            echo "$(date): Build/checkout failed; keeping the current service."
             sleep ${toString pollInterval}
             continue
           fi
 
           printf '%s %s\n' "$targetTag" "$targetCommit" > "$readyFile.tmp"
           mv -f "$readyFile.tmp" "$readyFile"
+          force_update=0
           echo "$(date): Build ready; signalling service loop."
           request_restart
 
