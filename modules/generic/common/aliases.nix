@@ -102,8 +102,8 @@ in
     pkgs.fzf
   ];
 
-  # Lists screen sessions and allows the user to select one to attach to. If the session belongs to another user, it will use sudo to attach to it.
-  environment.interactiveShellInit = ''
+  programs.bash.shellInit = ''
+    # Lists screen sessions and allows the user to select one to attach to. If the session belongs to another user, it will use sudo to attach to it.
     s() {
       sudo -v || return 1
 

@@ -22,6 +22,12 @@
             # Multimedia
             vlc
             yt-dlp
+            gifsicle
+
+            # Clipboard utilities
+            wl-clipboard
+            xclip
+            xsel
 
             # Tools
             kdePackages.filelight
