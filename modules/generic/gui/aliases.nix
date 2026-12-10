@@ -6,7 +6,7 @@
   ...
 }:
 {
-  programs.bash.shellInit = ''
+  environment.interactiveShellInit = ''
     # ------------------------------------------------------------------
     # Convert-VideoToGif (converted to Bash)
     # ------------------------------------------------------------------
